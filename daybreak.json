@@ -1,0 +1,266 @@
+{
+  "name": "Daybreak Brief",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "id": "56a1412d-eef5-4471-8a0e-b125bca1cce8",
+      "name": "Every morning"
+    },
+    {
+      "parameters": {
+        "url": "https://api.open-meteo.com/v1/forecast?latitude=33.7215&longitude=73.0433&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,rain,weather_code,wind_speed_10m,wind_direction_10m&timezone=auto",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        260,
+        220
+      ],
+      "id": "142cfb2f-43b0-49eb-812f-b97ee75cb8aa",
+      "name": "Islamabad weather"
+    },
+    {
+      "parameters": {
+        "url": "https://dummyjson.com/quotes/random",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        260,
+        0
+      ],
+      "id": "66bb41db-b688-4053-a112-a1c3285eb922",
+      "name": "Daily quote"
+    },
+    {
+      "parameters": {
+        "sendTo": "recipient1@example.com",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "emailType": "html",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1280,
+        -110
+      ],
+      "id": "bfc09eb3-239c-478d-b5ad-22108a7c92a3",
+      "name": "Inbox A",
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "sendTo": "recipient2@example.com",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "emailType": "html",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1280,
+        110
+      ],
+      "id": "d7835378-762c-48cd-8709-6cc8376b99f8",
+      "name": "Inbox B",
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "url": "https://news.ycombinator.com/rss",
+        "options": {
+          "ignoreSSL": false
+        }
+      },
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [
+        260,
+        -220
+      ],
+      "id": "08494b79-2673-446e-84a5-ff93e7b7b501",
+      "name": "Tech headlines"
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition",
+        "numberInputs": 3,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        510,
+        0
+      ],
+      "id": "daf603ad-7834-46b1-8894-300ff2782370",
+      "name": "Combine inputs"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "models/gemini-3-flash-preview",
+          "cachedResultName": "models/gemini-3-flash-preview",
+          "cachedResultUrl": ""
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=Given the current weather in Islamabad:\n- Temperature: {{ $('Islamabad weather').first().json.current.temperature_2m }}°C\n- Relative Humidity: {{ $('Islamabad weather').first().json.current.relative_humidity_2m }}%\n- Wind Speed: {{ $('Islamabad weather').first().json.current.wind_speed_10m }} km/h\n- Rain/Precipitation: {{ $('Islamabad weather').first().json.current.precipitation }} mm\n\nWrite a friendly, 2-sentence clothing recommendation and outfit tip for today."
+            }
+          ]
+        },
+        "simplify": false,
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        760,
+        0
+      ],
+      "id": "7bd3b4cb-3eba-4037-b786-08158f19ca0d",
+      "name": "Outfit advice"
+    },
+    {
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const weather = $('Islamabad weather').first().json.current\nconst news = $('Tech headlines').first().json\nconst quote = $('Daily quote').first().json\nconst tip = $('Outfit advice').first().json.candidates?.[0]?.content?.parts\n  ?.filter(part => !part.thought).map(part => part.text).join(' ')\nif (!tip || !weather || !news.title || !quote.quote) throw Error('Incomplete briefing')\nconst esc = value => String(value).replace(/[&<>\"']/g, c => ({\n  '&':'&amp;', '<':'&lt;', '>':'&gt;', '\"':'&quot;', \"'\":'&#39;'\n})[c])\nconst link = /^https?:\\/\\//i.test(news.link) ? esc(news.link) : 'https://news.ycombinator.com/'\nconst date = new Date(weather.time.slice(0,10)+'T12:00:00Z').toLocaleDateString('en-GB',\n  {weekday:'short',day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})\nconst label = 'font:700 11px Arial,sans-serif;letter-spacing:1.8px;text-transform:uppercase'\nconst metrics = [['Feels like',weather.apparent_temperature,'°C'],['Humidity',weather.relative_humidity_2m,'%'],['Wind',weather.wind_speed_10m,' km/h']]\nconst html = `<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"></head>\n<body style=\"margin:0;background:#e6ebe7;color:#123f3a;font:16px/1.55 Arial,sans-serif\">\n<div style=\"padding:20px 10px\">\n<div style=\"max-width:596px;margin:auto;background:#fffef8;border-radius:20px;overflow:hidden\">\n<div style=\"background:#103e38;padding:26px;color:#fffef8\">\n<div style=\"${label};color:#ffd485\">☀ &nbsp; Daybreak Brief</div>\n<h1 style=\"font:normal 35px/1.1 Georgia,serif;margin:16px 0 6px\">Good morning.</h1>\n<div style=\"font-size:14px;color:#cde1d7\">Islamabad &nbsp; / &nbsp; ${esc(date)}</div>\n<table role=\"presentation\" width=\"100%\" style=\"color:#fffef8;margin-top:12px\"><tr>\n<td style=\"font:60px Arial;letter-spacing:-3px\">${esc(weather.temperature_2m)}°C</td>\n<td align=\"right\" style=\"width:94px\"><div style=\"width:88px;height:44px;border-radius:90px 90px 0 0;background:#ffc671\"></div><div style=\"height:5px;margin-top:5px;background:#ee8c55\"></div><div style=\"height:3px;margin:5px 12px;background:#ee8c55\"></div></td></tr></table>\n<table role=\"presentation\" width=\"100%\" style=\"color:#fffef8;border-top:1px solid #48706a;margin-top:14px;padding-top:14px\"><tr>\n${metrics.map(([k,v,u])=>`<td width=\"33%\"><div style=\"font:13px Arial;color:#cde1d7;margin-bottom:5px\">${k}</div><b>${esc(v)}${u}</b></td>`).join('')}\n</tr></table></div>\n<div style=\"padding:24px\">\n<div style=\"background:#ffedcd;border-radius:14px;padding:18px\">\n<div style=\"${label};color:#92400e\">✦ &nbsp; What to wear</div>\n<p style=\"margin:9px 0 0\">${esc(tip)}</p></div>\n<div style=\"padding:25px 0;border-bottom:1px solid #d5ded7\">\n<div style=\"${label}\">Hacker News</div>\n<p style=\"margin:10px 0 0\"><a href=\"${link}\" style=\"font:bold 20px/1.35 Georgia,serif;color:#134c43;text-decoration:none\">${esc(news.title)} ↗</a></p></div>\n<div style=\"padding-top:23px\"><div style=\"${label}\">Thought of the day</div>\n<p style=\"font:italic 21px/1.4 Georgia,serif;margin:10px 0\">“${esc(quote.quote)}”</p>\n<div style=\"font-size:14px\">— ${esc(quote.author)}</div></div></div>\n</div></div></body></html>`\nreturn [{json:{html,subject:'Daybreak Brief | Islamabad | '+date}}]\n"
+      },
+      "name": "Compose briefing",
+      "position": [
+        1020,
+        0
+      ],
+      "id": "3b6d02c9-4d16-4441-a3af-6c74cd5c604f"
+    }
+  ],
+  "connections": {
+    "Every morning": {
+      "main": [
+        [
+          {
+            "node": "Islamabad weather",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Daily quote",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Tech headlines",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tech headlines": {
+      "main": [
+        [
+          {
+            "node": "Combine inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily quote": {
+      "main": [
+        [
+          {
+            "node": "Combine inputs",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Islamabad weather": {
+      "main": [
+        [
+          {
+            "node": "Combine inputs",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Combine inputs": {
+      "main": [
+        [
+          {
+            "node": "Outfit advice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Outfit advice": {
+      "main": [
+        [
+          {
+            "node": "Compose briefing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compose briefing": {
+      "main": [
+        [
+          {
+            "node": "Inbox A",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Inbox B",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "timezone": "Asia/Karachi",
+    "executionOrder": "v1"
+  }
+}
